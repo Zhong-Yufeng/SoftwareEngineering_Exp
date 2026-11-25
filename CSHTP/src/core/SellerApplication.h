@@ -25,6 +25,10 @@ class SellerApplication
         bool Approve(const std::string& Reviewer, long long NowMs);
         bool Reject(const std::string& Reason, const std::string& Reviewer, long long NowMs);
 
+        // 管理员领取/释放待审核申请；同一时刻只允许一个管理员持有
+        bool Claim(const std::string& Reviewer);
+        bool ReleaseClaim(const std::string& Reviewer);
+
     private:
         friend class SqliteSellerApplicationStore;
         SellerApplication() = default;

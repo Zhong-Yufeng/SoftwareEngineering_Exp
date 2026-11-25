@@ -5,7 +5,8 @@
 #   cmake --build build --config Release
 #   ctest --test-dir build -C Release --output-on-failure
 #
-# 产物：build/bin/cshtp.exe 与 build/bin/cshtp_tests.exe
+# 产物：build/bin/Release/CSHTP-CLI.exe、cshtp_tests.exe、CSHTP.exe（GUI）
+# CLI、测试、GUI 共用同一个 cshtp_core 静态库，公共源码只编译一次。
 
 cmake_minimum_required(VERSION 3.20)
 
@@ -52,6 +53,9 @@ add_executable(cshtp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/cli/Cli.cpp)
 
+# Windows 文件系统不区分大小写，CLI 不能与 GUI 的 CSHTP.exe 同名
+set_target_properties(cshtp PROPERTIES OUTPUT_NAME "CSHTP-CLI")
+
 target_include_directories(cshtp PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src/cli)
 
@@ -73,3 +77,14 @@ target_include_directories(cshtp_tests PRIVATE
 target_link_libraries(cshtp_tests PRIVATE cshtp_core)
 
 add_test(NAME smoke COMMAND cshtp_tests)
+
+# ---------------------------------------------------------------------------
+# GUI：Qt6 Widgets；Qt 未安装时跳过，不影响 CLI/测试构建
+# ---------------------------------------------------------------------------
+find_package(Qt6 COMPONENTS Widgets QUIET)
+if(Qt6_FOUND)
+    add_subdirectory(src/gui)
+    message(STATUS "Qt6 found: GUI target cshtp_gui enabled")
+else()
+    message(STATUS "Qt6 not found: GUI target cshtp_gui disabled")
+endif()

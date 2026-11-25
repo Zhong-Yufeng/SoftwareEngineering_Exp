@@ -6,4 +6,5 @@ void RunTests()
     RunStoreTests();
     RunServiceTests();
     RunDbTests();
+    RunConcurrencyTests();
 }

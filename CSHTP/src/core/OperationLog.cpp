@@ -1,5 +1,7 @@
 #include"OperationLog.h"
 
+#include<string>
+
 std::optional<OperationLog> OperationLog::Create(LogType Type,
                                                  const std::string& OperatorID,
                                                  const std::string& ObjectType,

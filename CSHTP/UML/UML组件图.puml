@@ -23,7 +23,8 @@ package "业务层（服务层）" {
 
 package "存储层" {
   [7 个 Store 接口\nUserStore / ItemStore / ReservationStore\nTradeRecordStore / SellerApplicationStore\nAuditRecordStore / OperationLogStore] as STORE
-  [InMemory 实现\n（7 个内存仓储）] as MEM
+  [SQLite 实现\n（7 个仓储 + SqliteDatabase）\n运行时，数据落盘 data/cshtp.db] as DB
+  [InMemory 实现\n（7 个内存仓储）\n仅用于单元测试] as MEM
 }
 
 package "核心层" {
@@ -49,7 +50,8 @@ SELLER --> STORE
 ADMIN --> STORE
 LOGSVC --> STORE
 
-STORE --> MEM
+STORE --> DB : 运行时
+STORE --> MEM : 单元测试
 
 LOGIN ..> ENT
 BUYER ..> ENT
@@ -64,7 +66,7 @@ note bottom of UI
   2) 统计没有独立组件（实验2 的 STAT）：平台统计在 AdminService::GetPlatformStats，卖家统计在 SellerService::GetSellerStats；
   3) 日志只增不改不删，「发起预约」「确认预约」「预约记录删除」「完成交易」等记录供统计模块统计预约量；
   4) ServiceRules 的共享校验只判断账号存在、未封禁、商品归属与可见性；身份（买家/卖家/管理员）由服务类名称约束，不在校验里判断（service\AGENTS.md）；
-  5) 未接数据库：全部数据存放在进程内存，程序退出即丢失（实验3 未做持久化）。
+  5) 已接入数据库：会话层持有 SqliteDatabase 与七个 Sqlite 仓储，共享同一个连接；数据落盘到 data/cshtp.db，重启后可恢复，InMemory 实现仅用于单元测试。
 end note
 
 @enduml

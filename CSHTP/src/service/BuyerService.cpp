@@ -8,7 +8,8 @@ BuyerService::BuyerService(UserStore& UserStoreRef,
                            TradeRecordStore& TradeRecordStoreRef,
                            LogService& LogStore,
                            Transaction& TransactionRef,
-                           ServiceClock ClockSource)
+                           ServiceClock ClockSource,
+                           std::size_t MaxReservationsPerItemRef)
     : Users(UserStoreRef),
       Applications(ApplicationStore),
       Items(ItemStoreRef),
@@ -16,7 +17,8 @@ BuyerService::BuyerService(UserStore& UserStoreRef,
       Trades(TradeRecordStoreRef),
       Logs(LogStore),
       Tx(TransactionRef),
-      Clock(ClockSource)
+      Clock(ClockSource),
+      MaxReservationsPerItem(MaxReservationsPerItemRef)
 {
 }
 
@@ -39,17 +41,6 @@ std::optional<User> BuyerService::Register(const std::string& Phone,
         SetError(Error, "学号必须填写");
         return std::nullopt;
     }
-    if (Users.FindByPhone(Phone).has_value())
-    {
-        SetError(Error, "手机号已被注册");
-        return std::nullopt;
-    }
-    if (Users.FindByStdNo(StdNo).has_value())
-    {
-        SetError(Error, "学号已被注册");
-        return std::nullopt;
-    }
-
     const auto Candidate = User::create(Phone, StdNo, Password, Nickname, QQNo);
     if (!Candidate.has_value())
     {
@@ -62,6 +53,18 @@ std::optional<User> BuyerService::Register(const std::string& Phone,
     if (!Unit.Ready())
     {
         SetError(Error, "数据库事务开启失败");
+        return std::nullopt;
+    }
+
+    // 唯一性检查必须在事务内完成，检查与插入之间不能有窗口
+    if (Users.FindByPhone(Phone).has_value())
+    {
+        SetError(Error, "手机号已被注册");
+        return std::nullopt;
+    }
+    if (Users.FindByStdNo(StdNo).has_value())
+    {
+        SetError(Error, "学号已被注册");
         return std::nullopt;
     }
     if (!Users.Save(Created))
@@ -102,6 +105,13 @@ std::optional<Reservation> BuyerService::Reserve(const std::string& BuyerID,
 {
     ClearError(Error);
 
+    TransactionScope Unit(Tx);
+    if (!Unit.Ready())
+    {
+        SetError(Error, "数据库事务开启失败");
+        return std::nullopt;
+    }
+
     if (!ServiceRules::RequireBuyer(Users, BuyerID, Error))
     {
         return std::nullopt;
@@ -130,6 +140,11 @@ std::optional<Reservation> BuyerService::Reserve(const std::string& BuyerID,
         SetError(Error, "商品当前不可预约");
         return std::nullopt;
     }
+    if (Reservations.ListByItem(ItemID).size() >= MaxReservationsPerItem)
+    {
+        SetError(Error, "该商品的预约数已达上限");
+        return std::nullopt;
+    }
 
     auto Created = Reservation::Create(BuyerID, ItemID, Clock());
     if (!Created.has_value())
@@ -139,12 +154,6 @@ std::optional<Reservation> BuyerService::Reserve(const std::string& BuyerID,
     }
 
     Reservation Saved = Created.value();
-    TransactionScope Unit(Tx);
-    if (!Unit.Ready())
-    {
-        SetError(Error, "数据库事务开启失败");
-        return std::nullopt;
-    }
     if (!Reservations.Save(Saved))
     {
         SetError(Error, "预约保存失败");
@@ -167,6 +176,13 @@ bool BuyerService::CancelReservation(const std::string& BuyerID,
                                      std::string* Error)
 {
     ClearError(Error);
+
+    TransactionScope Unit(Tx);
+    if (!Unit.Ready())
+    {
+        SetError(Error, "数据库事务开启失败");
+        return false;
+    }
 
     const auto Order = Reservations.FindByID(ReservationID);
     if (!Order.has_value())
@@ -198,12 +214,6 @@ bool BuyerService::CancelReservation(const std::string& BuyerID,
         return false;
     }
 
-    TransactionScope Unit(Tx);
-    if (!Unit.Ready())
-    {
-        SetError(Error, "数据库事务开启失败");
-        return false;
-    }
     if (!Reservations.Remove(ReservationID))
     {
         SetError(Error, "预约删除失败");
@@ -296,6 +306,13 @@ std::optional<SellerApplication> BuyerService::ApplyForSeller(const std::string&
 {
     ClearError(Error);
 
+    TransactionScope Unit(Tx);
+    if (!Unit.Ready())
+    {
+        SetError(Error, "数据库事务开启失败");
+        return std::nullopt;
+    }
+
     const auto Applicant = Users.FindByID(BuyerID);
     if (!Applicant.has_value())
     {
@@ -336,6 +353,11 @@ std::optional<SellerApplication> BuyerService::ApplyForSeller(const std::string&
         SetError(Error, "申请保存失败");
         return std::nullopt;
     }
+    if (!Unit.Commit())
+    {
+        SetError(Error, "申请保存失败");
+        return std::nullopt;
+    }
     return Saved;
 }
 
@@ -350,6 +372,13 @@ bool BuyerService::UpdateProfile(const std::string& UserID,
                                  std::string* Error)
 {
     ClearError(Error);
+
+    TransactionScope Unit(Tx);
+    if (!Unit.Ready())
+    {
+        SetError(Error, "数据库事务开启失败");
+        return false;
+    }
 
     if (!ServiceRules::RequireBuyer(Users, UserID, Error))
     {
@@ -370,6 +399,11 @@ bool BuyerService::UpdateProfile(const std::string& UserID,
         return false;
     }
     if (!Users.Save(Updated))
+    {
+        SetError(Error, "资料保存失败");
+        return false;
+    }
+    if (!Unit.Commit())
     {
         SetError(Error, "资料保存失败");
         return false;

@@ -40,3 +40,4 @@ void RunCoreTests();
 void RunStoreTests();
 void RunServiceTests();
 void RunDbTests();
+void RunConcurrencyTests();

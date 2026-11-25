@@ -9,7 +9,7 @@
 class LogService
 {
     public:
-        LogService(OperationLogStore& LogStore, ServiceClock Clock = SystemTimeMs);
+        explicit LogService(OperationLogStore& LogStore, ServiceClock Clock = SystemTimeMs);
 
         // ==================== 系统内部（各服务写日志用，不对外暴露） ====================
 

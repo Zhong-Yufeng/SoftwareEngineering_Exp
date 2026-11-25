@@ -1,6 +1,8 @@
 #include"SqliteDatabase.h"
 #include"SqliteStatement.h"
+#include<chrono>
 #include<string>
+#include<thread>
 
 namespace
 {
@@ -38,7 +40,9 @@ CREATE TABLE IF NOT EXISTS items(
     Status INTEGER NOT NULL,
     PublishedAtMs INTEGER NOT NULL DEFAULT 0,
     RejectReason TEXT NULL,
-    SellerID TEXT NOT NULL DEFAULT ''
+    SellerID TEXT NOT NULL DEFAULT '',
+    ClaimedBy TEXT NULL,
+    ClaimedAtMs INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS ix_items_seller ON items(SellerID);
 CREATE INDEX IF NOT EXISTS ix_items_status ON items(Status);
@@ -123,6 +127,23 @@ INSERT OR IGNORE INTO id_sequence(SequenceName, NextValue) VALUES
     ('user', 1), ('item', 1), ('res', 1), ('trade', 1),
     ('app', 1), ('aud', 1), ('log', 1);
 )SQL";
+
+    // SQLite 的 BUSY/LOCKED 都表示「现在拿不到锁」，等待后重试即可；
+    // 其余错误（约束冲突、SQL 写错）重试没有意义，直接返回失败。
+    bool IsBusyError(sqlite3* Handle)
+    {
+        if (Handle == nullptr)
+        {
+            return false;
+        }
+        const int Code = sqlite3_extended_errcode(Handle) & 0xFF;
+        return Code == SQLITE_BUSY || Code == SQLITE_LOCKED;
+    }
+
+    void BackoffBeforeRetry(int Attempt)
+    {
+        std::this_thread::sleep_for(std::chrono::milliseconds(20 * (Attempt + 1)));
+    }
 }
 
 SqliteDatabase::~SqliteDatabase()
@@ -215,25 +236,51 @@ bool SqliteDatabase::Exec(const std::string& Sql)
 
 bool SqliteDatabase::Begin()
 {
-    if (!Exec("BEGIN IMMEDIATE;"))
+    constexpr int MaxAttempts = 8;
+    for (int Attempt = 0; Attempt < MaxAttempts; ++Attempt)
     {
-        return false;
+        if (Exec("BEGIN IMMEDIATE;"))
+        {
+            ++TransactionDepth;
+            ErrorMessage.clear();
+            return true;
+        }
+        if (!IsBusyError(HandleValue))
+        {
+            return false;
+        }
+        if (Attempt + 1 < MaxAttempts)
+        {
+            BackoffBeforeRetry(Attempt);
+        }
     }
-    ++TransactionDepth;
-    return true;
+    return false;
 }
 
 bool SqliteDatabase::Commit()
 {
-    if (!Exec("COMMIT;"))
+    constexpr int MaxAttempts = 8;
+    for (int Attempt = 0; Attempt < MaxAttempts; ++Attempt)
     {
-        return false;
+        if (Exec("COMMIT;"))
+        {
+            if (TransactionDepth > 0)
+            {
+                --TransactionDepth;
+            }
+            ErrorMessage.clear();
+            return true;
+        }
+        if (!IsBusyError(HandleValue))
+        {
+            return false;
+        }
+        if (Attempt + 1 < MaxAttempts)
+        {
+            BackoffBeforeRetry(Attempt);
+        }
     }
-    if (TransactionDepth > 0)
-    {
-        --TransactionDepth;
-    }
-    return true;
+    return false;
 }
 
 bool SqliteDatabase::Rollback()
@@ -293,5 +340,15 @@ void SqliteDatabase::SetError(const std::string& Message)
 
 bool SqliteDatabase::CreateSchema()
 {
-    return Exec(SchemaSql);
+    if (!Exec(SchemaSql))
+    {
+        return false;
+    }
+
+    // 旧库迁移：CREATE TABLE IF NOT EXISTS 不会补列，这里幂等补齐。
+    // 列已存在时 SQLite 会报 duplicate column name，属于预期情况，清掉错误即可。
+    Exec("ALTER TABLE items ADD COLUMN ClaimedBy TEXT NULL;");
+    Exec("ALTER TABLE items ADD COLUMN ClaimedAtMs INTEGER NOT NULL DEFAULT 0;");
+    ErrorMessage.clear();
+    return true;
 }

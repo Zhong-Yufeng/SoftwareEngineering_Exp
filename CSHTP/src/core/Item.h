@@ -33,6 +33,10 @@ class Item
         std::optional<std::string> RejectReason;    // 仅驳回时有值
         std::string SellerID;
 
+        // 管理员领取审核标记：待审核期间只允许一个管理员持有
+        std::optional<std::string> ClaimedBy;
+        long long ClaimedAtMs = 0;
+
         static std::optional<Item> CreateDraft(const ItemInfo& Info, const std::string& SellerID);
 
         // 只读判定，不改字段
@@ -50,6 +54,10 @@ class Item
         bool Modify(const ItemInfo& Info);
         bool OffShelf();
         bool ViolationOffShelf();
+
+        // 管理员领取/释放待审核商品；同一时刻只允许一个管理员持有
+        bool ClaimForReview(const std::string& AdminID, long long NowMs);
+        bool ReleaseReviewClaim(const std::string& AdminID);
 
     private:
         friend class SqliteItemStore;

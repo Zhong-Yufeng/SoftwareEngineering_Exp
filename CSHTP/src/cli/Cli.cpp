@@ -7,6 +7,9 @@
 #include<iomanip>
 #include<iostream>
 #include<sstream>
+#include<string>
+#include<utility>
+#include<vector>
 
 #ifdef _WIN32
 #include<windows.h>
@@ -1062,23 +1065,15 @@ void Cli::AuditApplications()
     }
 
     std::string Error;
-    const auto Application = Admin.FindApplication(CurrentUser->UserID,
-                                                   Pending[static_cast<std::size_t>(Choice - 1)].ApplicationID,
-                                                   &Error);
-    if (!Application.has_value())
-    {
-        ShowFailure(Error.empty() ? "无法读取申请" : Error);
-        Pause();
-        return;
-    }
+    const SellerApplication& Application = Pending[static_cast<std::size_t>(Choice - 1)];
 
-    std::cout << "\n申请人：" << Application->ApplicantID
-              << "   真实姓名：" << Application->RealName << "\n";
+    std::cout << "\n申请人：" << Application.ApplicantID
+              << "   真实姓名：" << Application.RealName << "\n";
 
     const int Decision = AskChoice("1. 通过   2. 驳回   0. 返回");
     if (Decision == 1)
     {
-        if (Admin.ApproveApplication(CurrentUser->UserID, Application->ApplicationID, &Error))
+        if (Admin.ApproveApplication(CurrentUser->UserID, Application.ApplicationID, &Error))
         {
             ShowNotice("已通过，申请人角色转为卖家。");
         }
@@ -1090,7 +1085,7 @@ void Cli::AuditApplications()
     else if (Decision == 2)
     {
         const std::string Reason = AskRequired("驳回原因");
-        if (Admin.RejectApplication(CurrentUser->UserID, Application->ApplicationID, Reason, &Error))
+        if (Admin.RejectApplication(CurrentUser->UserID, Application.ApplicationID, Reason, &Error))
         {
             ShowNotice("已驳回。");
         }
@@ -1123,6 +1118,7 @@ void Cli::AuditItems()
         return;
     }
 
+    std::string Error;
     const Item& Goods = Pending[static_cast<std::size_t>(Choice - 1)];
     const auto Owner = Users.FindByID(Goods.SellerID);
     std::cout << "\n标题：" << Goods.Title << "\n"
@@ -1130,7 +1126,6 @@ void Cli::AuditItems()
               << "价格：" << PriceText(Goods.PriceCents) << "\n"
               << "描述：" << Goods.Description << "\n";
 
-    std::string Error;
     const int Decision = AskChoice("1. 通过   2. 驳回   0. 返回");
     if (Decision == 1)
     {

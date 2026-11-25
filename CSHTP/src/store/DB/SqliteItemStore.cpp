@@ -6,7 +6,7 @@ namespace
 {
     const char* const SelectColumns =
         "SELECT ItemID, Title, Description, Category, PriceCents, Condition, TradeLocation, "
-        "Contact, Status, PublishedAtMs, RejectReason, SellerID FROM items ";
+        "Contact, Status, PublishedAtMs, RejectReason, SellerID, ClaimedBy, ClaimedAtMs FROM items ";
 }
 
 SqliteItemStore::SqliteItemStore(SqliteDatabase& Db)
@@ -27,14 +27,16 @@ bool SqliteItemStore::Save(Item& Goods)
     SqliteStatement Insert(Database,
                            "INSERT INTO items(ItemID, Title, Description, Category, PriceCents, "
                            "Condition, TradeLocation, Contact, Status, PublishedAtMs, RejectReason, "
-                           "SellerID) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                           "SellerID, ClaimedBy, ClaimedAtMs) "
+                           "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
                            "ON CONFLICT(ItemID) DO UPDATE SET "
                            "Title = excluded.Title, Description = excluded.Description, "
                            "Category = excluded.Category, PriceCents = excluded.PriceCents, "
                            "Condition = excluded.Condition, TradeLocation = excluded.TradeLocation, "
                            "Contact = excluded.Contact, Status = excluded.Status, "
                            "PublishedAtMs = excluded.PublishedAtMs, "
-                           "RejectReason = excluded.RejectReason, SellerID = excluded.SellerID;");
+                           "RejectReason = excluded.RejectReason, SellerID = excluded.SellerID, "
+                           "ClaimedBy = excluded.ClaimedBy, ClaimedAtMs = excluded.ClaimedAtMs;");
     if (!Insert.IsReady())
     {
         return false;
@@ -59,6 +61,15 @@ bool SqliteItemStore::Save(Item& Goods)
         Insert.BindNull(11);
     }
     Insert.BindText(12, Goods.SellerID);
+    if (Goods.ClaimedBy.has_value())
+    {
+        Insert.BindText(13, Goods.ClaimedBy.value());
+    }
+    else
+    {
+        Insert.BindNull(13);
+    }
+    Insert.BindInt64(14, Goods.ClaimedAtMs);
 
     if (Insert.Step() || Insert.HasError())
     {
@@ -307,5 +318,10 @@ Item SqliteItemStore::Load(SqliteStatement& Row)
         Goods.RejectReason = Row.Text(10);
     }
     Goods.SellerID = Row.Text(11);
+    if (!Row.IsNull(12))
+    {
+        Goods.ClaimedBy = Row.Text(12);
+    }
+    Goods.ClaimedAtMs = Row.Int64(13);
     return Goods;
 }

@@ -1,5 +1,7 @@
 #include"User.h"
 
+#include<string>
+
 std::optional<User> User::create(const std::string& UserPhone,
                                  const std::string& UserStdNo,
                                  const std::string& Password,

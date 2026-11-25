@@ -1,4 +1,5 @@
 #pragma once
+#include<cstddef>
 #include<optional>
 #include<string>
 #include<vector>
@@ -15,6 +16,9 @@
 class BuyerService
 {
     public:
+        // 同一商品同时存在的预约上限；测试可注入更小的值
+        static constexpr std::size_t DefaultMaxReservationsPerItem = 5;
+
         BuyerService(UserStore& UserStoreRef,
                      SellerApplicationStore& ApplicationStore,
                      ItemStore& ItemStoreRef,
@@ -22,7 +26,8 @@ class BuyerService
                      TradeRecordStore& TradeRecordStoreRef,
                      LogService& LogStore,
                      Transaction& TransactionRef,
-                     ServiceClock Clock = SystemTimeMs);
+                     ServiceClock Clock = SystemTimeMs,
+                     std::size_t MaxReservationsPerItemRef = DefaultMaxReservationsPerItem);
 
         // ==================== 注册与资料 ====================
 
@@ -99,4 +104,5 @@ class BuyerService
         LogService& Logs;
         Transaction& Tx;
         ServiceClock Clock;
+        std::size_t MaxReservationsPerItem;
 };

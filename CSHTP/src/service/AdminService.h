@@ -61,6 +61,8 @@ class AdminService
                                const std::string& Reason,
                                std::string* Error = nullptr);
 
+        // 审核占用由 Approve/Reject 在事务内自动完成，调用方无需领取/释放
+
         std::vector<SellerApplication> ListApplications(
             std::optional<ApplicationStatus> Status = std::nullopt) const;
 
@@ -74,6 +76,8 @@ class AdminService
                         const std::string& ItemID,
                         const std::string& Reason,
                         std::string* Error = nullptr);
+
+        // 审核占用由 Approve/Reject 在事务内自动完成，调用方无需领取/释放
 
         std::vector<AuditRecord> ListAuditRecords(const std::string& AdminID,
                                                   const std::string& ItemID,

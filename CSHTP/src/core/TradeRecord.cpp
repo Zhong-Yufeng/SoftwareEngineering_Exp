@@ -1,5 +1,7 @@
 #include"TradeRecord.h"
 
+#include<string>
+
 std::optional<TradeRecord> TradeRecord::Create(const Reservation& Order,
                                                const Item& Goods,
                                                const std::string& BuyerContact,

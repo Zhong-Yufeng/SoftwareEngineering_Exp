@@ -1,5 +1,7 @@
 #include"Reservation.h"
 
+#include<string>
+
 std::optional<Reservation> Reservation::Create(const std::string& BuyerID,
                                                const std::string& ItemID,
                                                long long CreatedAtMs)

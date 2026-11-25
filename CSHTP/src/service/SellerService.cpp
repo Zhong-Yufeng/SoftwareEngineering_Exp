@@ -48,6 +48,13 @@ std::optional<Item> SellerService::CreateDraft(const std::string& SellerID,
 {
     ClearError(Error);
 
+    TransactionScope Unit(Tx);
+    if (!Unit.Ready())
+    {
+        SetError(Error, "数据库事务开启失败");
+        return std::nullopt;
+    }
+
     if (!ServiceRules::RequireSeller(Users, SellerID, Error))
     {
         return std::nullopt;
@@ -66,6 +73,11 @@ std::optional<Item> SellerService::CreateDraft(const std::string& SellerID,
         SetError(Error, "商品保存失败");
         return std::nullopt;
     }
+    if (!Unit.Commit())
+    {
+        SetError(Error, "商品保存失败");
+        return std::nullopt;
+    }
     return Saved;
 }
 
@@ -74,6 +86,13 @@ bool SellerService::SubmitForReview(const std::string& SellerID,
                                     std::string* Error)
 {
     ClearError(Error);
+
+    TransactionScope Unit(Tx);
+    if (!Unit.Ready())
+    {
+        SetError(Error, "数据库事务开启失败");
+        return false;
+    }
 
     if (!ServiceRules::RequireSeller(Users, SellerID, Error))
     {
@@ -88,12 +107,6 @@ bool SellerService::SubmitForReview(const std::string& SellerID,
     if (!Goods->SubmitForReview())
     {
         SetError(Error, "仅草稿或驳回商品可提交审核");
-        return false;
-    }
-    TransactionScope Unit(Tx);
-    if (!Unit.Ready())
-    {
-        SetError(Error, "数据库事务开启失败");
         return false;
     }
     if (!Items.Save(Goods.value()))
@@ -143,6 +156,13 @@ bool SellerService::ConfirmReservation(const std::string& SellerID,
                                        std::string* Error)
 {
     ClearError(Error);
+
+    TransactionScope Unit(Tx);
+    if (!Unit.Ready())
+    {
+        SetError(Error, "数据库事务开启失败");
+        return false;
+    }
 
     if (!ServiceRules::RequireSeller(Users, SellerID, Error))
     {
@@ -196,12 +216,6 @@ bool SellerService::ConfirmReservation(const std::string& SellerID,
         return false;
     }
 
-    TransactionScope Unit(Tx);
-    if (!Unit.Ready())
-    {
-        SetError(Error, "数据库事务开启失败");
-        return false;
-    }
     if (!Items.Save(Goods.value()) || !Reservations.Save(Confirmed))
     {
         SetError(Error, "预约确认保存失败");
@@ -260,6 +274,13 @@ bool SellerService::CompleteTrade(const std::string& SellerID,
 {
     ClearError(Error);
 
+    TransactionScope Unit(Tx);
+    if (!Unit.Ready())
+    {
+        SetError(Error, "数据库事务开启失败");
+        return false;
+    }
+
     if (!ServiceRules::RequireSeller(Users, SellerID, Error))
     {
         return false;
@@ -297,12 +318,6 @@ bool SellerService::CompleteTrade(const std::string& SellerID,
         return false;
     }
 
-    TransactionScope Unit(Tx);
-    if (!Unit.Ready())
-    {
-        SetError(Error, "数据库事务开启失败");
-        return false;
-    }
     if (!Items.Save(Goods.value()))
     {
         SetError(Error, "交易状态保存失败");
@@ -381,6 +396,13 @@ bool SellerService::ModifyItem(const std::string& SellerID,
 {
     ClearError(Error);
 
+    TransactionScope Unit(Tx);
+    if (!Unit.Ready())
+    {
+        SetError(Error, "数据库事务开启失败");
+        return false;
+    }
+
     if (!ServiceRules::RequireSeller(Users, SellerID, Error))
     {
         return false;
@@ -403,6 +425,11 @@ bool SellerService::ModifyItem(const std::string& SellerID,
         SetError(Error, "商品保存失败");
         return false;
     }
+    if (!Unit.Commit())
+    {
+        SetError(Error, "商品保存失败");
+        return false;
+    }
     return true;
 }
 
@@ -411,6 +438,13 @@ bool SellerService::OffShelfItem(const std::string& SellerID,
                                  std::string* Error)
 {
     ClearError(Error);
+
+    TransactionScope Unit(Tx);
+    if (!Unit.Ready())
+    {
+        SetError(Error, "数据库事务开启失败");
+        return false;
+    }
 
     if (!ServiceRules::RequireSeller(Users, SellerID, Error))
     {
@@ -430,12 +464,6 @@ bool SellerService::OffShelfItem(const std::string& SellerID,
         return false;
     }
 
-    TransactionScope Unit(Tx);
-    if (!Unit.Ready())
-    {
-        SetError(Error, "数据库事务开启失败");
-        return false;
-    }
     if (!Items.Save(Goods))
     {
         SetError(Error, "商品保存失败");

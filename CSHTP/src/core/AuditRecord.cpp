@@ -1,5 +1,7 @@
 #include"AuditRecord.h"
 
+#include<string>
+
 std::optional<AuditRecord> AuditRecord::Create(const std::string& ItemID,
                                                const std::string& ReviewerID,
                                                AuditResult Result,

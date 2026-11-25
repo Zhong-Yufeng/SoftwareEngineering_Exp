@@ -11,7 +11,7 @@
 class LoginService
 {
     public:
-        LoginService(UserStore& UserStoreRef);
+        explicit LoginService(UserStore& UserStoreRef);
 
         std::optional<User> Login(const std::string& Account,
                                   const std::string& Password,

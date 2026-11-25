@@ -29,6 +29,13 @@ std::optional<User> AdminService::IssueAdminAccount(const std::string& AdminID,
 {
     ClearError(Error);
 
+    TransactionScope Unit(Tx);
+    if (!Unit.Ready())
+    {
+        SetError(Error, "数据库事务开启失败");
+        return std::nullopt;
+    }
+
     // 工号同时是手机号与学号，账号查重按这两个口径判断；编号由存储层分配
     if (Users.FindByPhone(AdminID).has_value() || Users.FindByStdNo(AdminID).has_value())
     {
@@ -45,6 +52,11 @@ std::optional<User> AdminService::IssueAdminAccount(const std::string& AdminID,
 
     User Created = *Candidate;
     if (!Users.Save(Created))
+    {
+        SetError(Error, "管理员账号保存失败");
+        return std::nullopt;
+    }
+    if (!Unit.Commit())
     {
         SetError(Error, "管理员账号保存失败");
         return std::nullopt;
@@ -97,6 +109,13 @@ bool AdminService::ApproveApplication(const std::string& AdminID,
 {
     ClearError(Error);
 
+    TransactionScope Unit(Tx);
+    if (!Unit.Ready())
+    {
+        SetError(Error, "数据库事务开启失败");
+        return false;
+    }
+
     auto Pending = LoadPendingApplication(Applications, ApplicationID, Error);
     if (!Pending.has_value())
     {
@@ -104,6 +123,16 @@ bool AdminService::ApproveApplication(const std::string& AdminID,
     }
 
     SellerApplication Application = Pending.value();
+    if (Application.ReviewerID.has_value() && Application.ReviewerID.value() != AdminID)
+    {
+        SetError(Error, "该申请正在审核");
+        return false;
+    }
+    if (!Application.Claim(AdminID))
+    {
+        SetError(Error, "该申请正在审核");
+        return false;
+    }
     if (!Application.Approve(AdminID, Clock()))
     {
         SetError(Error, "审核失败");
@@ -117,12 +146,6 @@ bool AdminService::ApproveApplication(const std::string& AdminID,
         return false;
     }
 
-    TransactionScope Unit(Tx);
-    if (!Unit.Ready())
-    {
-        SetError(Error, "数据库事务开启失败");
-        return false;
-    }
     if (!Users.Save(Applicant.value()) || !Applications.Save(Application))
     {
         SetError(Error, "审核结果保存失败");
@@ -152,6 +175,13 @@ bool AdminService::RejectApplication(const std::string& AdminID,
         return false;
     }
 
+    TransactionScope Unit(Tx);
+    if (!Unit.Ready())
+    {
+        SetError(Error, "数据库事务开启失败");
+        return false;
+    }
+
     auto Pending = LoadPendingApplication(Applications, ApplicationID, Error);
     if (!Pending.has_value())
     {
@@ -159,15 +189,19 @@ bool AdminService::RejectApplication(const std::string& AdminID,
     }
 
     SellerApplication Application = Pending.value();
+    if (Application.ReviewerID.has_value() && Application.ReviewerID.value() != AdminID)
+    {
+        SetError(Error, "该申请正在审核");
+        return false;
+    }
+    if (!Application.Claim(AdminID))
+    {
+        SetError(Error, "该申请正在审核");
+        return false;
+    }
     if (!Application.Reject(Reason, AdminID, Clock()))
     {
         SetError(Error, "审核失败");
-        return false;
-    }
-    TransactionScope Unit(Tx);
-    if (!Unit.Ready())
-    {
-        SetError(Error, "数据库事务开启失败");
         return false;
     }
     if (!Applications.Save(Application))
@@ -202,21 +236,32 @@ bool AdminService::ApproveItem(const std::string& AdminID,
 {
     ClearError(Error);
 
+    TransactionScope Unit(Tx);
+    if (!Unit.Ready())
+    {
+        SetError(Error, "数据库事务开启失败");
+        return false;
+    }
+
     auto Goods = Items.FindByID(ItemID);
     if (!Goods.has_value())
     {
         SetError(Error, "商品不存在");
         return false;
     }
+    if (Goods->ClaimedBy.has_value() && Goods->ClaimedBy.value() != AdminID)
+    {
+        SetError(Error, "该商品正在审核");
+        return false;
+    }
+    if (!Goods->ClaimForReview(AdminID, Clock()))
+    {
+        SetError(Error, "该商品正在审核");
+        return false;
+    }
     if (!Goods->Approve(Clock()))
     {
         SetError(Error, "仅待审核商品可通过");
-        return false;
-    }
-    TransactionScope Unit(Tx);
-    if (!Unit.Ready())
-    {
-        SetError(Error, "数据库事务开启失败");
         return false;
     }
     if (!Items.Save(Goods.value()))
@@ -227,9 +272,10 @@ bool AdminService::ApproveItem(const std::string& AdminID,
 
     auto Record = AuditRecord::Create(ItemID, AdminID, AuditResult::Approved,
                                       Clock(), "");
-    if (Record.has_value())
+    if (!Record.has_value() || !Audits.Save(Record.value()))
     {
-        Audits.Save(Record.value());
+        SetError(Error, "审核记录保存失败");
+        return false;
     }
 
     Logs.Record(LogType::Audit, AdminID, ServiceObject::Item,
@@ -255,21 +301,32 @@ bool AdminService::RejectItem(const std::string& AdminID,
         return false;
     }
 
+    TransactionScope Unit(Tx);
+    if (!Unit.Ready())
+    {
+        SetError(Error, "数据库事务开启失败");
+        return false;
+    }
+
     auto Goods = Items.FindByID(ItemID);
     if (!Goods.has_value())
     {
         SetError(Error, "商品不存在");
         return false;
     }
+    if (Goods->ClaimedBy.has_value() && Goods->ClaimedBy.value() != AdminID)
+    {
+        SetError(Error, "该商品正在审核");
+        return false;
+    }
+    if (!Goods->ClaimForReview(AdminID, Clock()))
+    {
+        SetError(Error, "该商品正在审核");
+        return false;
+    }
     if (!Goods->Reject(Reason))
     {
         SetError(Error, "仅待审核商品可驳回");
-        return false;
-    }
-    TransactionScope Unit(Tx);
-    if (!Unit.Ready())
-    {
-        SetError(Error, "数据库事务开启失败");
         return false;
     }
     if (!Items.Save(Goods.value()))
@@ -280,9 +337,10 @@ bool AdminService::RejectItem(const std::string& AdminID,
 
     auto Record = AuditRecord::Create(ItemID, AdminID, AuditResult::Rejected,
                                       Clock(), Reason);
-    if (Record.has_value())
+    if (!Record.has_value() || !Audits.Save(Record.value()))
     {
-        Audits.Save(Record.value());
+        SetError(Error, "审核记录保存失败");
+        return false;
     }
 
     Logs.Record(LogType::Audit, AdminID, ServiceObject::Item,
@@ -399,6 +457,13 @@ bool AdminService::BanUser(const std::string& AdminID,
         return false;
     }
 
+    TransactionScope Unit(Tx);
+    if (!Unit.Ready())
+    {
+        SetError(Error, "数据库事务开启失败");
+        return false;
+    }
+
     const auto Target = Users.FindByID(TargetUserID);
     if (!Target.has_value())
     {
@@ -418,12 +483,6 @@ bool AdminService::BanUser(const std::string& AdminID,
         return false;
     }
 
-    TransactionScope Unit(Tx);
-    if (!Unit.Ready())
-    {
-        SetError(Error, "数据库事务开启失败");
-        return false;
-    }
     if (!Users.Save(Banned))
     {
         SetError(Error, "账号保存失败");
@@ -471,6 +530,13 @@ bool AdminService::UnbanUser(const std::string& AdminID,
 {
     ClearError(Error);
 
+    TransactionScope Unit(Tx);
+    if (!Unit.Ready())
+    {
+        SetError(Error, "数据库事务开启失败");
+        return false;
+    }
+
     const auto Target = Users.FindByID(TargetUserID);
     if (!Target.has_value())
     {
@@ -485,12 +551,6 @@ bool AdminService::UnbanUser(const std::string& AdminID,
         return false;
     }
 
-    TransactionScope Unit(Tx);
-    if (!Unit.Ready())
-    {
-        SetError(Error, "数据库事务开启失败");
-        return false;
-    }
     if (!Users.Save(Normal))
     {
         SetError(Error, "账号保存失败");
@@ -519,6 +579,13 @@ bool AdminService::ViolationOffShelfItem(const std::string& AdminID,
         return false;
     }
 
+    TransactionScope Unit(Tx);
+    if (!Unit.Ready())
+    {
+        SetError(Error, "数据库事务开启失败");
+        return false;
+    }
+
     const auto Found = Items.FindByID(ItemID);
     if (!Found.has_value())
     {
@@ -533,12 +600,6 @@ bool AdminService::ViolationOffShelfItem(const std::string& AdminID,
         return false;
     }
 
-    TransactionScope Unit(Tx);
-    if (!Unit.Ready())
-    {
-        SetError(Error, "数据库事务开启失败");
-        return false;
-    }
     if (!Items.Save(Goods))
     {
         SetError(Error, "商品保存失败");

@@ -1,5 +1,7 @@
 #include"Item.h"
 
+#include<string>
+
 namespace
 {
     bool IsValidCategory(Category ItemCategory)
@@ -66,6 +68,8 @@ std::optional<Item> Item::CreateDraft(const ItemInfo& Info, const std::string& S
     Draft.PublishedAtMs = 0;
     Draft.RejectReason = std::nullopt;
     Draft.SellerID = SellerID;
+    Draft.ClaimedBy = std::nullopt;
+    Draft.ClaimedAtMs = 0;
     return Draft;
 }
 
@@ -112,6 +116,8 @@ bool Item::SubmitForReview()
 
     Status = ItemStatus::PendingReview;
     RejectReason = std::nullopt;
+    ClaimedBy = std::nullopt;
+    ClaimedAtMs = 0;
     return true;
 }
 
@@ -125,6 +131,8 @@ bool Item::Approve(long long NowMs)
     Status = ItemStatus::Published;
     PublishedAtMs = NowMs;
     RejectReason = std::nullopt;
+    ClaimedBy = std::nullopt;
+    ClaimedAtMs = 0;
     return true;
 }
 
@@ -137,6 +145,8 @@ bool Item::Reject(const std::string& Reason)
 
     Status = ItemStatus::Rejected;
     RejectReason = Reason;
+    ClaimedBy = std::nullopt;
+    ClaimedAtMs = 0;
     return true;
 }
 
@@ -204,5 +214,39 @@ bool Item::ViolationOffShelf()
     }
 
     Status = ItemStatus::ViolationOffShelf;
+    ClaimedBy = std::nullopt;
+    ClaimedAtMs = 0;
+    return true;
+}
+
+bool Item::ClaimForReview(const std::string& AdminID, long long NowMs)
+{
+    if (Status != ItemStatus::PendingReview || AdminID.empty() || NowMs <= 0)
+    {
+        return false;
+    }
+    if (ClaimedBy.has_value() && ClaimedBy.value() != AdminID)
+    {
+        return false;
+    }
+
+    ClaimedBy = AdminID;
+    ClaimedAtMs = NowMs;
+    return true;
+}
+
+bool Item::ReleaseReviewClaim(const std::string& AdminID)
+{
+    if (Status != ItemStatus::PendingReview || AdminID.empty())
+    {
+        return false;
+    }
+    if (!ClaimedBy.has_value() || ClaimedBy.value() != AdminID)
+    {
+        return false;
+    }
+
+    ClaimedBy = std::nullopt;
+    ClaimedAtMs = 0;
     return true;
 }
