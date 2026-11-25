@@ -1,6 +1,7 @@
 # CSHTP unified CMake entry point.
 #   .\run.ps1 -C --run  -- build and launch the CLI program
 #   .\run.ps1 -G --run  -- build, deploy and launch the Qt GUI
+#                          (downloads Qt 6.8.3 automatically if it is missing)
 #   .\run.ps1 -T --run  -- build and run the smoke test suite
 #   .\run.ps1 run       -- legacy CLI shortcut
 #   .\run.ps1 test      -- legacy test shortcut
@@ -67,14 +68,83 @@ if (-not $Cmake) {
 
 # ---------------------------------------------------------------------------
 # Qt location. -C and -T do not require Qt; -G does.
+# If -G is used and Qt is missing, download Qt 6.8.3 with aqtinstall.
 # ---------------------------------------------------------------------------
-$QtRoot = if ($env:QT_ROOT) { $env:QT_ROOT } else { 'D:\Qt\6.8.3\msvc2022_64' }
+$QtRoot = if ($env:QT_ROOT) {
+    $env:QT_ROOT
+} elseif (Test-Path 'D:\') {
+    'D:\Qt\6.8.3\msvc2022_64'
+} else {
+    Join-Path $env:LOCALAPPDATA 'CSHTP\Qt\6.8.3\msvc2022_64'
+}
 $WinDeployQt = Join-Path $QtRoot 'bin\windeployqt.exe'
 $QtAvailable = Test-Path $WinDeployQt
+
+function Install-Qt {
+    param([string]$TargetRoot)
+
+    # $TargetRoot = <install root>/6.8.3/msvc2022_64, so aqt needs <install root>.
+    $InstallRoot = Split-Path -Parent (Split-Path -Parent $TargetRoot)
+    $Python = Get-Command python -ErrorAction SilentlyContinue
+    $PythonArgs = @()
+    if (-not $Python) {
+        $PyLauncher = Get-Command py -ErrorAction SilentlyContinue
+        if ($PyLauncher) {
+            $Python = $PyLauncher
+            $PythonArgs = @('-3')
+        }
+    }
+    if (-not $Python) {
+        throw 'Python 3 not found in PATH; install Python 3.8+ first.'
+    }
+
+    # aqt/pip write progress to stderr. With the global
+    # $ErrorActionPreference='Stop', PowerShell 7 can turn that into a
+    # terminating NativeCommandError before aqt has finished. Keep stderr as
+    # normal output here and judge success from $LASTEXITCODE instead.
+    $SavedErrorAction = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        Write-Host '[INFO] Installing aqtinstall ...'
+        & $Python.Source @PythonArgs -m pip install --user --upgrade aqtinstall
+        if ($LASTEXITCODE -ne 0) {
+            throw 'pip install aqtinstall failed.'
+        }
+
+        Write-Host '[INFO] Downloading Qt 6.8.3 (win64_msvc2022_64) ...'
+        for ($Attempt = 1; $Attempt -le 2; $Attempt++) {
+            & $Python.Source @PythonArgs -m aqt install-qt windows desktop 6.8.3 win64_msvc2022_64 -O $InstallRoot -b https://download.qt.io --timeout 30
+            if ($LASTEXITCODE -eq 0) {
+                break
+            }
+            if ($Attempt -lt 2) {
+                Write-Host '[WARN] Qt download failed; retrying once ...'
+                Start-Sleep -Seconds 3
+            } else {
+                throw 'aqt install-qt failed after two attempts.'
+            }
+        }
+    } finally {
+        $ErrorActionPreference = $SavedErrorAction
+    }
+}
+
 if ($G -and -not $QtAvailable) {
-    Write-Host "[ERROR] Qt not found at $QtRoot (missing windeployqt.exe)."
-    Write-Host '        Set $env:QT_ROOT to the Qt MSVC x64 directory and retry.'
-    exit 1
+    Write-Host "[INFO] Qt not found at $QtRoot."
+    Write-Host '[INFO] Downloading Qt 6.8.3 automatically ...'
+    try {
+        Install-Qt -TargetRoot $QtRoot
+        $QtAvailable = Test-Path $WinDeployQt
+        if (-not $QtAvailable) {
+            throw 'Qt installation finished, but windeployqt.exe was not found.'
+        }
+        Write-Host "[OK] Qt installed at $QtRoot"
+    } catch {
+        Write-Host "[ERROR] $($_.Exception.Message)"
+        Write-Host '        Set $env:QT_ROOT to a Qt MSVC x64 directory and retry,'
+        Write-Host '        or install Qt 6.8.3 manually.'
+        exit 1
+    }
 }
 
 $BuildDir = Join-Path $Root 'build'
@@ -148,10 +218,16 @@ if (-not (Test-Path $GuiExe)) {
 }
 
 Write-Host 'Deploying Qt runtime ...'
+# windeployqt writes non-fatal warnings (missing dxcompiler/VCINSTALLDIR) to
+# stderr; do not let PowerShell's Stop preference abort deployment for them.
+$SavedErrorAction = $ErrorActionPreference
+$ErrorActionPreference = 'Continue'
 & $WinDeployQt --release --no-translations --no-system-d3d-compiler --no-opengl-sw $GuiExe
-if ($LASTEXITCODE -ne 0) {
-    Write-Host '[ERROR] windeployqt failed.'
-    exit $LASTEXITCODE
+$DeployExit = $LASTEXITCODE
+$ErrorActionPreference = $SavedErrorAction
+if ($DeployExit -ne 0) {
+    Write-Host "[ERROR] windeployqt failed (exit code $DeployExit)."
+    exit $DeployExit
 }
 
 Write-Host ''
