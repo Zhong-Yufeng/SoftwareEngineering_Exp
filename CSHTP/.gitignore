@@ -1,0 +1,22 @@
+复制
+# 构建产物
+build/
+out/
+*.obj
+*.exe
+*.pdb
+*.ilk
+*.log
+*.bat
+# 数据库凭据
+config/db.ini
+# 运行时数据库
+data/
+*.db
+*.db-wal
+*.db-shm
+
+# 编辑器
+.vs/
+.vscode/
+*.user
