@@ -1,0 +1,23 @@
+name: CSHTP CI
+
+on:
+  push:
+    branches: [ main, master, lab4 ]
+  pull_request:
+
+jobs:
+  build-and-test:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configure (CMake, VS 2022, x64)
+        run: cmake -S CSHTP -B build -A x64 -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build tests
+        run: cmake --build build --config Release --target cshtp_tests
+
+      - name: Run unit / integration tests
+        working-directory: CSHTP
+        run: ..\build\bin\Release\cshtp_tests.exe
